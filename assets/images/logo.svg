@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Upload Converter WebP">
+	<rect x="8" y="8" width="112" height="112" rx="16" fill="#0f9245"/>
+	<path d="M64 15 L84 37 H70.5 V55 H57.5 V37 H44 Z" fill="#fff"/>
+	<rect x="38.5" y="53.5" width="51" height="40" rx="5" fill="none" stroke="#fff" stroke-width="5.5"/>
+	<circle cx="76" cy="66" r="5" fill="#fff"/>
+	<path d="M41 91 V85 L57 67 L70 80 L75 75.5 L87 87.5 V91 Z" fill="#fff"/>
+</svg>

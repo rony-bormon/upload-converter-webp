@@ -1,35 +1,120 @@
 <?php
-if (!defined('ABSPATH')) exit;
+/**
+ * Attachment details: "Convert to WebP" / "Restore Original" button.
+ *
+ * @package Upload_Converter_Webp
+ */
 
-// Add button to Attachment Details modal
-add_filter('attachment_fields_to_edit', function ($form_fields, $post) {
-    $file = get_attached_file($post->ID);
-    if (!$file || !file_exists($file)) return $form_fields;
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
 
-    $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
-    if (!in_array($ext, ['jpg', 'jpeg', 'png'])) return $form_fields;
+// Add button to Attachment Details modal.
+add_filter(
+	'attachment_fields_to_edit',
+	function ( $form_fields, $post ) {
+		if ( ! current_user_can( 'edit_post', $post->ID ) ) {
+			return $form_fields;
+		}
 
-    $button = '<button class="button" type="button" id="wpturbo-convert-sidebar" data-id="' . esc_attr($post->ID) . '">Convert to WebP</button>';
-    $form_fields['wpturbo_convert'] = [
-        'label' => 'WebP Conversion',
-        'input' => 'html',
-        'html'  => $button . '<div id="wpturbo-convert-msg" style="margin-top:5px;"></div>',
-    ];
+		$file = get_attached_file( $post->ID );
+		if ( ! $file || ! file_exists( $file ) ) {
+			return $form_fields;
+		}
 
-    return $form_fields;
-}, 10, 2);
+		$ext = strtolower( pathinfo( $file, PATHINFO_EXTENSION ) );
 
-// Enqueue JS file and pass nonce safely
-add_action('admin_enqueue_scripts', function ($hook) {
-    $screen = get_current_screen();
-    if ($screen && $screen->base === 'upload') {
-        // Adjust path according to your plugin folder structure
-        wp_enqueue_script('wpturbo-sidebar-modal-js', plugin_dir_url(__FILE__) . 'js/sidebar-modal.js', ['jquery'], '1.0', true);
-        
-        // Pass nonce to JS safely
-        wp_localize_script('wpturbo-sidebar-modal-js', 'wpturbo_vars', [
-            'nonce' => esc_attr(wp_create_nonce('wpturbo_nonce')),
-            'ajaxurl' => admin_url('admin-ajax.php'),
-        ]);
-    }
-});
+		$skipped = get_post_meta( $post->ID, UPLOAD_CONVERTER_WEBP_SKIPPED_META, true );
+
+		if ( in_array( $ext, array( 'jpg', 'jpeg', 'png' ), true ) && ! empty( $skipped['before'] ) ) {
+			// Already tried: the WebP was larger, so the original was kept.
+			$form_fields['upload_converter_webp_convert'] = array(
+				'label' => esc_html__( 'WebP Conversion', 'upload-converter-webp' ),
+				'input' => 'html',
+				'html'  => '<p class="upload-converter-webp-convert-msg">' . esc_html( upload_converter_webp_larger_message( $skipped['before'], $skipped['after'] ) ) . '</p>',
+			);
+			return $form_fields;
+		}
+
+		if ( in_array( $ext, array( 'jpg', 'jpeg', 'png' ), true ) ) {
+			$button = sprintf(
+				'<button class="button upload-converter-webp-convert-sidebar" type="button" data-id="%1$s" data-action="upload_converter_webp_convert_single">%2$s</button>',
+				esc_attr( $post->ID ),
+				esc_html__( 'Convert to WebP', 'upload-converter-webp' )
+			);
+		} elseif ( 'webp' === $ext && get_post_meta( $post->ID, UPLOAD_CONVERTER_WEBP_ORIGINAL_META, true ) ) {
+			$button = sprintf(
+				'<button class="button upload-converter-webp-convert-sidebar" type="button" data-id="%1$s" data-action="upload_converter_webp_restore_original">%2$s</button>',
+				esc_attr( $post->ID ),
+				esc_html__( 'Restore Original', 'upload-converter-webp' )
+			);
+		} else {
+			return $form_fields;
+		}
+
+		$form_fields['upload_converter_webp_convert'] = array(
+			'label' => esc_html__( 'WebP Conversion', 'upload-converter-webp' ),
+			'input' => 'html',
+			'html'  => $button . '<div class="upload-converter-webp-convert-msg"></div>',
+		);
+
+		return $form_fields;
+	},
+	10,
+	2
+);
+
+/**
+ * Enqueue the sidebar modal script and pass AJAX data to it.
+ */
+function upload_converter_webp_enqueue_sidebar_modal_script() {
+	if ( wp_script_is( 'upload-converter-webp-sidebar-modal-js', 'enqueued' ) ) {
+		return;
+	}
+
+	wp_enqueue_script(
+		'upload-converter-webp-sidebar-modal-js',
+		UPLOAD_CONVERTER_WEBP_PLUGIN_URL . 'assets/js/sidebar-modal.js',
+		array( 'jquery', 'upload-converter-webp-toast' ),
+		filemtime( UPLOAD_CONVERTER_WEBP_PLUGIN_DIR . 'assets/js/sidebar-modal.js' ),
+		true
+	);
+
+	wp_enqueue_style( 'upload-converter-webp-admin-css' );
+
+	wp_localize_script(
+		'upload-converter-webp-sidebar-modal-js',
+		'upload_converter_webp_vars',
+		array(
+			'ajaxurl' => admin_url( 'admin-ajax.php' ),
+			'nonce'   => wp_create_nonce( 'upload_converter_webp_nonce' ),
+			'i18n'    => array(
+				'working' => __( 'Working…', 'upload-converter-webp' ),
+			),
+		)
+	);
+}
+
+// Media Library (grid/list) and the single attachment edit screen.
+add_action(
+	'admin_enqueue_scripts',
+	function () {
+		$screen = get_current_screen();
+		if ( ! $screen ) {
+			return;
+		}
+		if ( 'upload' === $screen->base || ( 'post' === $screen->base && 'attachment' === $screen->post_type ) ) {
+			upload_converter_webp_enqueue_sidebar_modal_script();
+		}
+	}
+);
+
+// Any other admin screen that opens the media modal (e.g. post editor).
+add_action(
+	'wp_enqueue_media',
+	function () {
+		if ( is_admin() ) {
+			upload_converter_webp_enqueue_sidebar_modal_script();
+		}
+	}
+);
